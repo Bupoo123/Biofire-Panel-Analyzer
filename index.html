@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>tNGS vs FilmArray（下呼吸道/血流/中枢）可视化工具</title>
+  <!-- TailwindCSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Plotly CDN -->
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <!-- PapaParse for CSV -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <!-- FileSaver (导出CSV) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+  <style>
+    html,body{height:100%;}
+    body{font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "PingFang SC", "Microsoft YaHei", Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";}
+    .card{box-shadow: 0 8px 24px rgba(0,0,0,.08);} 
+    .badge{background:linear-gradient(135deg,#e0f2fe,#dcfce7);}
+    .grid-auto{grid-template-columns: repeat(auto-fit,minmax(260px,1fr));}
+    .mono{font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;}
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+  <header class="sticky top-0 z-10 bg-white/80 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+      <h1 class="text-xl md:text-2xl font-bold">tNGS vs FilmArray 可视化工具</h1>
+      <div class="text-xs md:text-sm text-slate-500">mNGS大数据 → 可视化对照 BioFire PN/PNplus（下呼吸道）/ BCID2（血流）/ ME（中枢）</div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <!-- 控件区 -->
+    <section class="grid grid-auto gap-4">
+      <!-- 数据输入 -->
+      <div class="card bg-white rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-lg font-semibold">① 导入 mNGS 频次数据</h2>
+          <span class="badge px-2 py-1 rounded-full text-xs">CSV/TSV，字段：taxid,freq,name,cn_name</span>
+        </div>
+        <div class="space-y-3">
+          <div class="flex flex-col md:flex-row gap-3">
+            <input id="fileInput" type="file" accept=".csv,.tsv,.txt" class="file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-slate-100 hover:file:bg-slate-200" />
+            <button id="btnUseSample" class="px-4 py-2 rounded-xl bg-slate-900 text-white hover:bg-slate-700">加载示例数据</button>
+            <button id="btnClear" class="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100">清空</button>
+          </div>
+          <textarea id="pasteBox" rows="6" placeholder="或粘贴带表头的CSV/TSV（taxid,freq,name,cn_name）" class="w-full p-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-400 mono"></textarea>
+          <div class="flex gap-3">
+            <button id="btnParse" class="px-4 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-500">解析数据</button>
+            <div id="rowCount" class="text-slate-500 self-center"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BioFire面板数据上传 -->
+      <div class="card bg-white rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-lg font-semibold">② 上传 BioFire 面板数据（可选）</h2>
+          <span class="badge px-2 py-1 rounded-full text-xs">CSV/TSV，字段：taxid,name,cn_name</span>
+        </div>
+        <div class="space-y-3">
+          <div class="flex flex-col md:flex-row gap-3">
+            <input id="panelFileInput" type="file" accept=".csv,.tsv,.txt" class="file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-slate-100 hover:file:bg-slate-200" />
+            <button id="btnUseDefaultPanel" class="px-4 py-2 rounded-xl bg-green-600 text-white hover:bg-green-500">使用默认面板</button>
+            <button id="btnClearPanel" class="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100">清空面板</button>
+          </div>
+          <textarea id="panelPasteBox" rows="4" placeholder="或粘贴BioFire面板数据（taxid,name,cn_name）" class="w-full p-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-400 mono"></textarea>
+          <div class="flex gap-3">
+            <button id="btnParsePanel" class="px-4 py-2 rounded-xl bg-green-600 text-white hover:bg-green-500">解析面板数据</button>
+            <div id="panelCount" class="text-slate-500 self-center"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 参数区 -->
+      <div class="card bg-white rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-lg font-semibold">③ 绘图参数 & 面板选择</h2>
+          <span class="text-xs text-slate-500">颜色：未覆盖=蓝，覆盖=橙；排序：按频次从高到低</span>
+        </div>
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="space-y-3">
+            <label class="block text-sm">Top N：
+              <input id="topN" type="number" min="5" max="50" value="25" class="ml-2 w-24 px-2 py-1 rounded border border-slate-300" />
+            </label>
+            <label class="block text-sm">高频缺口标注阈值（气泡图）：
+              <input id="freqThreshold" type="number" min="0" value="1000" class="ml-2 w-28 px-2 py-1 rounded border border-slate-300" />
+            </label>
+            <label class="inline-flex items-center gap-2 text-sm">
+              <input id="toggleChinese" type="checkbox" class="rounded" checked /> 使用中文名称优先
+            </label>
+          </div>
+          <div class="space-y-3">
+            <label class="block text-sm">BioFire 面板：
+              <select id="panelSelect" class="ml-2 px-2 py-1 rounded border border-slate-300">
+                <option value="pn" selected>PN / PNplus（下呼吸道）</option>
+                <option value="bcid2">BCID2（血流感染）</option>
+                <option value="me">ME（中枢感染）</option>
+              </select>
+            </label>
+            <label class="block text-sm">导出：
+              <button id="btnExportGaps" class="ml-2 px-3 py-1 rounded-lg border border-slate-300 hover:bg-slate-100">下载高频缺口清单 CSV</button>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 图表区 -->
+    <section class="grid gap-4">
+      <div class="card bg-white rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-base md:text-lg font-semibold">A. Top N 病原体（横向条形）</h3>
+          <button class="text-sm px-3 py-1 rounded-lg border border-slate-300 hover:bg-slate-100" onclick="plotTopBar()">刷新</button>
+        </div>
+        <div id="chartTopBar" class="w-full" style="height:560px"></div>
+      </div>
+      <div class="card bg-white rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-base md:text-lg font-semibold">B. 高频病原体与面板覆盖关系（气泡图）</h3>
+          <button class="text-sm px-3 py-1 rounded-lg border border-slate-300 hover:bg-slate-100" onclick="plotBubble()">刷新</button>
+        </div>
+        <div id="chartBubble" class="w-full" style="height:520px"></div>
+      </div>
+      <div class="card bg-white rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-base md:text-lg font-semibold">C. Top列表内：覆盖 vs 未覆盖（按类别）</h3>
+          <button class="text-sm px-3 py-1 rounded-lg border border-slate-300 hover:bg-slate-100" onclick="plotStackedByCategory()">刷新</button>
+        </div>
+        <div class="flex justify-center">
+          <div id="chartStacked" style="width:40%; height:420px"></div>
+        </div>
+      </div>
+      <div class="card bg-white rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-base md:text-lg font-semibold">D. Top N：是否被面板覆盖（棒棒糖图）</h3>
+          <button class="text-sm px-3 py-1 rounded-lg border border-slate-300 hover:bg-slate-100" onclick="plotLollipop()">刷新</button>
+        </div>
+        <div id="chartLollipop" class="w-full" style="height:640px"></div>
+      </div>
+    </section>
+
+    <!-- 表格区 -->
+    <section class="card bg-white rounded-2xl p-4">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-base md:text-lg font-semibold">高频缺口清单（按mNGS频次降序；未覆盖）</h3>
+        <span id="gapCount" class="text-sm text-slate-500"></span>
+      </div>
+      <div class="overflow-auto rounded-lg border border-slate-200">
+        <table id="gapTable" class="min-w-full text-sm">
+          <thead class="bg-slate-50">
+            <tr>
+              <th class="px-3 py-2 text-left">税号</th>
+              <th class="px-3 py-2 text-left">中文名</th>
+              <th class="px-3 py-2 text-left">英文名</th>
+              <th class="px-3 py-2 text-left">mNGS检出频率</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // ========================= 面板覆盖集合（保守精简版） =========================
+    const PanelSets = (()=>{
+      // 下呼吸道：PN/PNplus
+      const PN = {
+        bacteria: new Set([
+          "Staphylococcus aureus","Streptococcus pneumoniae","Streptococcus agalactiae",
+          "Streptococcus pyogenes","Haemophilus influenzae","Moraxella catarrhalis",
+          "Pseudomonas aeruginosa","Klebsiella pneumoniae","Klebsiella oxytoca",
+          "Klebsiella aerogenes","Escherichia coli","Enterobacter cloacae complex",
+          "Proteus mirabilis","Serratia marcescens","Citrobacter freundii complex",
+          "Acinetobacter baumannii",
+        ]),
+        atypicals: new Set(["Legionella pneumophila","Mycoplasma pneumoniae","Chlamydia pneumoniae"]),
+        fungi: new Set([]),
+        virusRegex: [
+          /Human adenovirus/i,/Human coronavirus 229E/i,/Human coronavirus HKU1/i,/Human coronavirus NL63/i,
+          /Human coronavirus OC43/i,/Human metapneumovirus/i,/Influenza A/i,/Influenza B/i,
+          /Parainfluenza virus 1/i,/Parainfluenza virus 2/i,/Parainfluenza virus 3/i,/Parainfluenza virus 4/i,
+          /Rhinovirus/i,/Enterovirus/i,/Respiratory syncytial virus A/i,/Respiratory syncytial virus B/i
+        ]
+      };
+
+      // 血流感染：BCID2（近似精简）
+      const BCID2 = {
+        bacteria: new Set([
+          // G+ cocci
+          "Staphylococcus aureus","Staphylococcus epidermidis","Staphylococcus lugdunensis",
+          "Enterococcus faecalis","Enterococcus faecium","Streptococcus pneumoniae",
+          "Streptococcus agalactiae","Streptococcus pyogenes",
+          // G-
+          "Escherichia coli","Klebsiella pneumoniae","Klebsiella oxytoca","Klebsiella aerogenes",
+          "Enterobacter cloacae complex","Proteus mirabilis","Serratia marcescens",
+          "Pseudomonas aeruginosa","Acinetobacter baumannii","Stenotrophomonas maltophilia",
+          "Bacteroides fragilis"
+        ]),
+        atypicals: new Set([]),
+        fungi: new Set([
+          "Candida albicans","[Candida] glabrata","Nakaseomyces glabratus","Candida parapsilosis",
+          "Candida tropicalis","Pichia kudriavzevii","Candidozyma auris","Candida auris"
+        ]),
+        virusRegex: []
+      };
+
+      // 中枢感染：ME（脑膜炎/脑炎）
+      const ME = {
+        bacteria: new Set([
+          "Streptococcus pneumoniae","Streptococcus agalactiae","Haemophilus influenzae",
+          "Neisseria meningitidis","Listeria monocytogenes","Escherichia coli"
+        ]),
+        atypicals: new Set([]),
+        fungi: new Set(["Cryptococcus neoformans","Cryptococcus gattii","Cryptococcus neoformans var. grubii"]),
+        virusRegex: [
+          /Human alphaherpesvirus 1/i, /Human alphaherpesvirus 2/i, /Varicella\-zoster/i,
+          /Human betaherpesvirus 5/i, /Human betaherpesvirus 6/i, /Enterovirus/i, /Parechovirus/i
+        ]
+      };
+
+      function isCoveredBy(panelKey, name){
+        const P = panelKey==='bcid2'? BCID2 : panelKey==='me'? ME : PN;
+        if (P.bacteria && P.bacteria.has(name)) return true;
+        if (P.atypicals && P.atypicals.has(name)) return true;
+        if (P.fungi && P.fungi.has(name)) return true;
+        if (P.virusRegex && P.virusRegex.some(rx=>rx.test(name))) return true;
+        return false;
+      }
+      return {isCoveredBy};
+    })();
+
+    // ========================= 基础工具 =========================
+    let rawData = []; // {taxid, freq, name, cn_name, on_biofire, category}
+    let customPanelData = []; // 用户上传的面板数据 {taxid, name, cn_name}
+    let manualOverrides = new Map(); // 手动覆盖设置 {name: boolean}
+
+    function categoryOf(name){
+      const s = name.toLowerCase();
+      if (s.includes("virus") || s.includes("herpes")) return "病毒";
+      if (/(candida|aspergillus|cryptococcus|pneumocystis)/i.test(name)) return "真菌/真菌样";
+      return "细菌/其他";
+    }
+
+    function normalizeRow(r){
+      return {
+        taxid: String(r.taxid ?? r.Taxid ?? r.TAXID ?? "").trim(),
+        freq: Number(r.freq ?? r.Frequency ?? r.FREQ ?? r.count ?? r.n ?? 0),
+        name: String(r.name ?? r.english ?? r.EnName ?? "").trim(),
+        cn_name: String(r.cn_name ?? r.Chinese ?? r.CN ?? r.chinesename ?? "").trim(),
+      };
+    }
+
+    function parseCSVText(text){
+      const cfg = {header:true, skipEmptyLines:true, delimiter: /\t|,|;/};
+      const res = Papa.parse(text, cfg);
+      if (res.errors?.length){ console.warn(res.errors); }
+      return res.data.map(normalizeRow).filter(d=>d.name && d.freq>0);
+    }
+    
+    function parsePanelCSVText(text){
+      const cfg = {header:true, skipEmptyLines:true, delimiter: /\t|,|;/};
+      const res = Papa.parse(text, cfg);
+      if (res.errors?.length){ console.warn(res.errors); }
+      return res.data.map(r => ({
+        taxid: String(r.taxid ?? r.Taxid ?? r.TAXID ?? "").trim(),
+        name: String(r.name ?? r.english ?? r.EnName ?? "").trim(),
+        cn_name: String(r.cn_name ?? r.Chinese ?? r.CN ?? r.chinesename ?? "").trim()
+      })).filter(d => d.name);
+    }
+
+    function currentPanel(){
+      return (document.getElementById('panelSelect')?.value)||'pn';
+    }
+    
+    function isCoveredByCustomPanel(name){
+      if (customPanelData.length === 0) return false;
+      return customPanelData.some(p => p.name === name);
+    }
+    
+    function recomputeCoverage(){
+      const key = currentPanel();
+      rawData = rawData.map(r=>{
+        let covered = false;
+        
+        // 检查是否有手动覆盖设置
+        if (manualOverrides.has(r.name)) {
+          covered = manualOverrides.get(r.name);
+        } else {
+          // 优先使用自定义面板数据
+          if (customPanelData.length > 0) {
+            covered = isCoveredByCustomPanel(r.name);
+          } else {
+            // 使用默认面板
+            covered = PanelSets.isCoveredBy(key, r.name);
+          }
+        }
+        
+        return {
+          ...r,
+          on_biofire: covered,
+          category: categoryOf(r.name)
+        };
+      });
+    }
+
+    function setRows(rows){
+      rawData = rows.map(r=>({...r}));
+      recomputeCoverage();
+      document.getElementById('rowCount').textContent = `已载入 ${rawData.length} 条`;
+      refreshAll();
+    }
+
+    // ========================= 事件绑定 =========================
+    document.getElementById('btnUseSample').addEventListener('click', ()=>{
+      const sample = `taxid,freq,name,cn_name\n`
+      + `287,5700,Pseudomonas aeruginosa,铜绿假单胞菌\n`
+      + `10376,5129,Human gammaherpesvirus 4,人疱疹病毒4型(EB病毒)\n`
+      + `77643,4749,Mycobacterium tuberculosis complex,结核分枝杆菌复合群\n`
+      + `470,4364,Acinetobacter baumannii,鲍曼不动杆菌\n`
+      + `10359,4217,Human betaherpesvirus 5,人疱疹病毒5型(CMV)\n`
+      + `573,3995,Klebsiella pneumoniae,肺炎克雷伯菌\n`
+      + `5476,3860,Candida albicans,白色假丝酵母\n`
+      + `42068,3792,Pneumocystis jirovecii,耶氏肺孢子菌\n`
+      + `10298,3659,Human alphaherpesvirus 1,人疱疹病毒1型\n`
+      + `746128,3362,Aspergillus fumigatus,烟曲霉\n`
+      + `40324,3255,Stenotrophomonas maltophilia,嗜麦芽窄食单胞菌\n`
+      + `43770,3152,Corynebacterium striatum,纹带棒状杆菌\n`
+      + `1313,2912,Streptococcus pneumoniae,肺炎链球菌\n`
+      + `1352,2497,Enterococcus faecium,屎肠球菌\n`
+      + `10372,2303,Human betaherpesvirus 7,人疱疹病毒7型\n`
+      + `28037,1975,Streptococcus mitis,缓症链球菌\n`
+      + `1280,1846,Staphylococcus aureus,金黄色葡萄球菌\n`
+      + `727,1720,Haemophilus influenzae,流感嗜血杆菌\n`
+      + `16711682,1269,Aspergillus flavus/Aspergillus oryzae,黄曲霉/米曲霉\n`
+      + `83554,1206,Chlamydia psittaci,鹦鹉热衣原体\n`
+      + `2104,1172,Mycoplasma pneumoniae,肺炎支原体\n`
+      + `562,1044,Escherichia coli,大肠埃希菌\n`
+      + `1303,871,Streptococcus oralis,口腔链球菌\n`
+      + `85698,818,Achromobacter xylosoxidans,木糖氧化无色杆菌\n`
+      + `1351,758,Enterococcus faecalis,粪肠球菌\n`
+      + `120793,757,Mycobacterium avium complex (MAC),鸟型分枝杆菌复合体\n`
+      + `5478,732,[Candida] glabrata,光滑假丝酵母\n`
+      + `36809,729,Mycobacteroides abscessus,脓肿分枝杆菌\n`
+      + `446,664,Legionella pneumophila,嗜肺军团菌\n`
+      + `5482,639,Candida tropicalis,热带假丝酵母`;
+      const rows = parseCSVText(sample);
+      setRows(rows);
+    });
+
+    document.getElementById('btnClear').addEventListener('click', ()=>{
+      rawData = []; document.getElementById('pasteBox').value = '';
+      document.getElementById('rowCount').textContent = '';
+      refreshAll(true);
+    });
+
+    document.getElementById('btnParse').addEventListener('click', ()=>{
+      const txt = document.getElementById('pasteBox').value.trim();
+      if (txt){ setRows(parseCSVText(txt)); return; }
+      const file = document.getElementById('fileInput').files?.[0];
+      if (!file){ alert('请选择文件或粘贴文本'); return; }
+      const reader = new FileReader();
+      reader.onload = e => { setRows(parseCSVText(e.target.result)); };
+      reader.readAsText(file);
+    });
+
+    document.getElementById('btnExportGaps').addEventListener('click', ()=>{
+      const gaps = getGaps().map(r=>({税号:r.taxid, 中文名:r.cn_name, 英文名:r.name, mNGS检出频率:r.freq}));
+      const csv = '税号,中文名,英文名,mNGS检出频率\n' + gaps.map(o=>[
+        o.税号, safeCSV(o.中文名), safeCSV(o.英文名), o.mNGS检出频率
+      ].join(',')).join('\n');
+      const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+      saveAs(blob, 'HighFrequency_Gaps_vs_'+ currentPanel().toUpperCase() +'.csv');
+    });
+
+    const panelSel = document.getElementById('panelSelect');
+    panelSel?.addEventListener('change', ()=>{ recomputeCoverage(); refreshAll(); });
+
+    // 面板数据事件处理
+    document.getElementById('btnUseDefaultPanel').addEventListener('click', ()=>{
+      customPanelData = [];
+      document.getElementById('panelPasteBox').value = '';
+      document.getElementById('panelCount').textContent = '使用默认面板';
+      recomputeCoverage();
+      refreshAll();
+    });
+
+    document.getElementById('btnClearPanel').addEventListener('click', ()=>{
+      customPanelData = [];
+      document.getElementById('panelPasteBox').value = '';
+      document.getElementById('panelCount').textContent = '';
+      recomputeCoverage();
+      refreshAll();
+    });
+
+    document.getElementById('btnParsePanel').addEventListener('click', ()=>{
+      const txt = document.getElementById('panelPasteBox').value.trim();
+      if (txt){ 
+        customPanelData = parsePanelCSVText(txt);
+        document.getElementById('panelCount').textContent = `已载入 ${customPanelData.length} 个面板病原体`;
+        recomputeCoverage();
+        refreshAll();
+        return; 
+      }
+      const file = document.getElementById('panelFileInput').files?.[0];
+      if (!file){ alert('请选择文件或粘贴文本'); return; }
+      const reader = new FileReader();
+      reader.onload = e => { 
+        customPanelData = parsePanelCSVText(e.target.result);
+        document.getElementById('panelCount').textContent = `已载入 ${customPanelData.length} 个面板病原体`;
+        recomputeCoverage();
+        refreshAll();
+      };
+      reader.readAsText(file);
+    });
+
+    function safeCSV(s){
+      if (s==null) return '';
+      const t = String(s).replace(/"/g,'""');
+      return /[",\n]/.test(t) ? '"'+t+'"' : t;
+    }
+
+    // ========================= 计算与绘图 =========================
+    function getTopRows(){
+      const N = Math.max(5, Math.min(50, Number(document.getElementById('topN').value)||25));
+      return [...rawData].sort((a,b)=>b.freq-a.freq).slice(0,N);
+    }
+
+    function getGaps(){
+      return [...rawData].filter(r=>!r.on_biofire).sort((a,b)=>b.freq-a.freq);
+    }
+
+    function labelOf(r){
+      const useCN = document.getElementById('toggleChinese').checked;
+      const cn = r.cn_name || r.name;
+      return useCN ? `${cn} (${r.name})` : `${r.name}${r.cn_name?`（${r.cn_name}）`:''}`;
+    }
+
+    function refreshGapTable(){
+      const tbody = document.querySelector('#gapTable tbody');
+      tbody.innerHTML = '';
+      const gaps = getGaps();
+      document.getElementById('gapCount').textContent = `共 ${gaps.length} 项`;
+      gaps.slice(0,500).forEach(r=>{
+        const tr = document.createElement('tr');
+        tr.className = 'border-b last:border-0 hover:bg-slate-50';
+        tr.innerHTML = `<td class=\"px-3 py-2\">${r.taxid}</td>
+                        <td class=\"px-3 py-2\">${r.cn_name||''}</td>
+                        <td class=\"px-3 py-2\">${r.name}</td>
+                        <td class=\"px-3 py-2\">${r.freq}</td>`;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function toggleCoverage(name){
+      const currentStatus = manualOverrides.get(name);
+      const newStatus = currentStatus === undefined ? !rawData.find(r => r.name === name)?.on_biofire : !currentStatus;
+      manualOverrides.set(name, newStatus);
+      recomputeCoverage();
+      refreshAll();
+      
+      // 显示提示
+      const status = newStatus ? '已覆盖' : '未覆盖';
+      alert(`${name} 已设置为 ${status}`);
+    }
+
+    // A. TopN 横向条形（未覆盖=蓝，覆盖=橙）
+    function plotTopBar(){
+      const rows = getTopRows().slice().reverse(); // 频次升序显示
+      const labels = rows.map(r=>labelOf(r));
+      const colors = rows.map(r=> r.on_biofire ? 'orange' : 'blue');
+      const trace = {
+        type:'bar', orientation:'h',
+        x: rows.map(r=>r.freq), y: labels,
+        marker: {color: colors, line:{width:0.5}},
+        hovertemplate: '%{y}<br>频次：%{x}<br>点击切换覆盖状态<extra></extra>',
+        customdata: rows.map(r => r.name) // 存储原始名称用于点击事件
+      };
+      const layout = {
+        margin:{l:300,r:10,t:20,b:40},
+        xaxis:{title:'检出频率 (mNGS, 次数)', zeroline:false},
+        yaxis:{automargin:true},
+      };
+      Plotly.newPlot('chartTopBar', [trace], layout, {displayModeBar:true, responsive:true})
+        .then(() => {
+          document.getElementById('chartTopBar').on('plotly_click', function(data){
+            if (data.points && data.points.length > 0) {
+              const point = data.points[0];
+              const name = point.customdata;
+              toggleCoverage(name);
+            }
+          });
+        });
+    }
+
+    // B. 气泡图（保持原始从高到低；未覆盖=蓝，覆盖=橙）
+    function plotBubble(){
+      const rows = [...rawData].sort((a,b)=>b.freq-a.freq);
+      const x = rows.map((_,i)=>i);
+      const y = rows.map(r=>r.freq);
+      const text = rows.map(r=>labelOf(r));
+      const colors = rows.map(r=> r.on_biofire ? 'orange' : 'blue');
+      const sizes = y.map(v=> 12 + 40*(v/Math.max(1,y[0]||1)) );
+
+      const trace = {
+        x, y, text,
+        mode:'markers',
+        marker:{ size:sizes, color:colors, opacity:0.82 },
+        hovertemplate: '%{text}<br>频次：%{y}<br>点击切换覆盖状态<extra></extra>',
+        customdata: rows.map(r => r.name)
+      };
+      const layout = {
+        margin:{l:80,r:20,t:20,b:20},
+        xaxis:{visible:false},
+        yaxis:{title:'检出频率 (mNGS, 次数)', zeroline:false},
+        showlegend:false
+      };
+      Plotly.newPlot('chartBubble', [trace], layout, {displayModeBar:true, responsive:true})
+        .then(() => {
+          document.getElementById('chartBubble').on('plotly_click', function(data){
+            if (data.points && data.points.length > 0) {
+              const point = data.points[0];
+              const name = point.customdata;
+              toggleCoverage(name);
+            }
+          });
+        });
+
+      // 自动标注：高频未覆盖
+      const threshold = Number(document.getElementById('freqThreshold').value)||1000;
+      const ann = rows.filter(r=>!r.on_biofire && r.freq>=threshold).slice(0,12)
+        .map((r,i)=>({ x:i, y:r.freq, text:r.cn_name||r.name, showarrow:true, arrowhead:2, ax:10, ay:-20, font:{size:12} }));
+      Plotly.relayout('chartBubble', {annotations: ann});
+    }
+
+    // C. 按类别堆叠：覆盖 vs 未覆盖
+    function plotStackedByCategory(){
+      const rows = getTopRows();
+      const cats = ['细菌/其他','真菌/真菌样','病毒'];
+      const covered = cats.map(c=>rows.filter(r=>r.category===c && r.on_biofire).length);
+      const uncovered = cats.map(c=>rows.filter(r=>r.category===c && !r.on_biofire).length);
+      
+      const tr1 = {
+        x: cats, 
+        y: uncovered, 
+        type: 'bar', 
+        name: '未覆盖', 
+        marker: {color: '#3b82f6', line: {width: 1, color: '#1e40af'}},
+        text: uncovered.map(v => v > 0 ? v : ''),
+        textposition: 'inside',
+        textfont: {color: 'white', size: 12, family: 'Arial, sans-serif'}
+      };
+      const tr2 = {
+        x: cats, 
+        y: covered, 
+        type: 'bar', 
+        name: '已覆盖', 
+        marker: {color: '#f97316', line: {width: 1, color: '#ea580c'}},
+        text: covered.map(v => v > 0 ? v : ''),
+        textposition: 'inside',
+        textfont: {color: 'white', size: 12, family: 'Arial, sans-serif'}
+      };
+      
+      const layout = {
+        barmode: 'stack',
+        margin: {l: 60, r: 20, t: 40, b: 80},
+        yaxis: {
+          title: {text: 'Top列表中物种数量', font: {size: 12, family: 'Arial, sans-serif'}},
+          tickfont: {size: 10, family: 'Arial, sans-serif'},
+          gridcolor: '#e5e7eb',
+          zeroline: false
+        },
+        xaxis: {
+          tickfont: {size: 10, family: 'Arial, sans-serif'},
+          gridcolor: '#e5e7eb'
+        },
+        legend: {
+          x: 0.5,
+          y: -0.15,
+          xanchor: 'center',
+          orientation: 'h',
+          font: {size: 10, family: 'Arial, sans-serif'},
+          bgcolor: 'rgba(255,255,255,0.8)',
+          bordercolor: '#d1d5db',
+          borderwidth: 1
+        },
+        plot_bgcolor: 'rgba(0,0,0,0)',
+        paper_bgcolor: 'rgba(0,0,0,0)',
+        bargap: 0.1,
+        bargroupgap: 0.05
+      };
+      
+      Plotly.newPlot('chartStacked', [tr1, tr2], layout, {displayModeBar: true, responsive: true});
+    }
+
+    // D. 棒棒糖（TopN逐项覆盖状态）
+    function plotLollipop(){
+      const rows = getTopRows().slice().reverse();
+      const labels = rows.map(r=>labelOf(r));
+      const xs = rows.map(r=>r.freq);
+      const ys = rows.map((_,i)=>i);
+      const lineColors = rows.map(r=> r.on_biofire ? 'orange' : 'blue');
+
+      const lineTraces = rows.map((r,i)=>({
+        x:[0, r.freq], y:[i,i], mode:'lines', line:{width:4, color: lineColors[i]}, hoverinfo:'skip', showlegend:false
+      }));
+      const dots = {
+        x: xs, y: ys, mode:'markers', marker:{size:9, color: lineColors},
+        text: rows.map(r=> (r.on_biofire? '覆盖':'未覆盖') + '｜' + labelOf(r)),
+        hovertemplate: '%{text}<br>频次：%{x}<br>点击切换覆盖状态<extra></extra>',
+        customdata: rows.map(r => r.name)
+      };
+      const layout = {
+        margin:{l:320,r:20,t:20,b:40},
+        xaxis:{title:'检出频率 (mNGS, 次数)'},
+        yaxis:{tickmode:'array', tickvals:ys, ticktext:labels, automargin:true},
+      };
+      Plotly.newPlot('chartLollipop', [...lineTraces,dots], layout, {displayModeBar:true, responsive:true})
+        .then(() => {
+          document.getElementById('chartLollipop').on('plotly_click', function(data){
+            if (data.points && data.points.length > 0) {
+              const point = data.points[0];
+              const name = point.customdata;
+              toggleCoverage(name);
+            }
+          });
+        });
+    }
+
+    function refreshAll(clearOnly){
+      refreshGapTable();
+      if (clearOnly){
+        ['chartTopBar','chartBubble','chartStacked','chartLollipop'].forEach(id=>{
+          const el = document.getElementById(id); if (el) el.innerHTML = '';
+        });
+        return;
+      }
+      plotTopBar();
+      plotBubble();
+      plotStackedByCategory();
+      plotLollipop();
+    }
+
+    // 首屏加载空白
+    refreshAll(true);
+  </script>
+</body>
+</html>
